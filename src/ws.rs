@@ -52,6 +52,25 @@ impl WsSettings {
 
 // ── TLS helpers ──────────────────────────────────────────────────────────────
 
+/// Build a [`TlsAcceptor`] that presents `cert_chain` and signs with `key`.
+///
+/// The crypto provider is named explicitly rather than taken from rustls's
+/// process-wide default; it is the same one `rcgen` and `reqwest` use.
+fn build_tls_acceptor(
+    cert_chain: Vec<CertificateDer<'static>>,
+    key: PrivateKeyDer<'static>,
+) -> io::Result<TlsAcceptor> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(io::Error::other)?
+        .with_no_client_auth()
+        .with_single_cert(cert_chain, key)
+        .map_err(io::Error::other)?;
+
+    Ok(TlsAcceptor::from(Arc::new(config)))
+}
+
 /// Build a [`TlsAcceptor`] from PEM files provided by the user.
 fn load_tls_acceptor(cert_path: &str, key_path: &str) -> io::Result<TlsAcceptor> {
     let cert_chain: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(cert_path)
@@ -61,24 +80,15 @@ fn load_tls_acceptor(cert_path: &str, key_path: &str) -> io::Result<TlsAcceptor>
 
     let key = PrivateKeyDer::from_pem_file(key_path).map_err(io::Error::other)?;
 
-    let config = ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(cert_chain, key)
-        .map_err(io::Error::other)?;
-
-    Ok(TlsAcceptor::from(Arc::new(config)))
+    build_tls_acceptor(cert_chain, key)
 }
 
 /// Build a [`TlsAcceptor`] directly from DER-encoded cert and key bytes.
 fn tls_acceptor_from_der(cert_der: Vec<u8>, key_der: Vec<u8>) -> io::Result<TlsAcceptor> {
-    let config = ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(
-            vec![CertificateDer::from(cert_der)],
-            PrivatePkcs8KeyDer::from(key_der).into(),
-        )
-        .map_err(io::Error::other)?;
-    Ok(TlsAcceptor::from(Arc::new(config)))
+    build_tls_acceptor(
+        vec![CertificateDer::from(cert_der)],
+        PrivatePkcs8KeyDer::from(key_der).into(),
+    )
 }
 
 /// Return a [`TlsAcceptor`] backed by a self-signed certificate that is
@@ -313,6 +323,8 @@ pub fn ws_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
     fn default_settings_give_expected_addr() {
@@ -386,6 +398,89 @@ mod tests {
             "regeneration after corrupt files failed: {:?}",
             result.err()
         );
+    }
+
+    /// Return an empty directory for one test to keep its certificate files in.
+    fn fresh_test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// Connect to `acceptor` over loopback with a client that trusts only the
+    /// certificate saved in `dir`, and check that data crosses the connection.
+    async fn assert_handshake_succeeds(acceptor: TlsAcceptor, dir: &Path) {
+        let cert = CertificateDer::from_pem_file(dir.join("ws-cert.pem")).unwrap();
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(cert.clone()).unwrap();
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let client_config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let connector = tokio_rustls::TlsConnector::from(Arc::new(client_config));
+
+        // Port 0 asks the OS for any free port, so tests can run in parallel.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = async {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut tls = acceptor.accept(tcp).await.expect("server handshake");
+            tls.write_all(b"73").await.unwrap();
+            tls.shutdown().await.unwrap();
+        };
+        let client = async {
+            let tcp = TcpStream::connect(addr).await.unwrap();
+            // Wavelog connects by IP address, so verify the cert against that.
+            let name = rustls::pki_types::ServerName::try_from("127.0.0.1").unwrap();
+            let mut tls = connector
+                .connect(name, tcp)
+                .await
+                .expect("client handshake");
+            let served = tls.get_ref().1.peer_certificates().unwrap().to_vec();
+            let mut received = Vec::new();
+            tls.read_to_end(&mut received).await.unwrap();
+            (served, received)
+        };
+
+        let both = async { tokio::join!(server, client) };
+        let (_, (served, received)) = tokio::time::timeout(Duration::from_secs(10), both)
+            .await
+            .expect("TLS handshake timed out");
+        assert_eq!(served, vec![cert], "served cert differs from the saved one");
+        assert_eq!(received, b"73");
+    }
+
+    #[tokio::test]
+    async fn tls_handshake_with_generated_and_reloaded_cert() {
+        let dir = fresh_test_dir("wlrigctl-ws-test-handshake");
+
+        let generated = persistent_self_signed_acceptor(&dir, test_addr()).unwrap();
+        assert_handshake_succeeds(generated, &dir).await;
+
+        let cert_before = std::fs::read(dir.join("ws-cert.pem")).unwrap();
+        let reloaded = persistent_self_signed_acceptor(&dir, test_addr()).unwrap();
+        let cert_after = std::fs::read(dir.join("ws-cert.pem")).unwrap();
+        assert_eq!(
+            cert_before, cert_after,
+            "cert was regenerated, not reloaded"
+        );
+        assert_handshake_succeeds(reloaded, &dir).await;
+    }
+
+    #[test]
+    fn mismatched_cert_and_key_are_rejected() {
+        let dir_a = fresh_test_dir("wlrigctl-ws-test-mismatch-a");
+        let dir_b = fresh_test_dir("wlrigctl-ws-test-mismatch-b");
+        persistent_self_signed_acceptor(&dir_a, test_addr()).unwrap();
+        persistent_self_signed_acceptor(&dir_b, test_addr()).unwrap();
+
+        let cert = dir_a.join("ws-cert.pem");
+        let key = dir_b.join("ws-key.pem");
+        let result = load_tls_acceptor(cert.to_str().unwrap(), key.to_str().unwrap());
+        assert!(result.is_err(), "cert paired with another cert's key");
     }
 
     #[test]

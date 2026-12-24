@@ -14,6 +14,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - bump reqwest to 0.13.5
 - bump env_logger to 0.11.12
 - cargo update
+- ws: replace rustls's deprecated `ServerConfig::builder()`; add TLS handshake tests
 
 ---
 
