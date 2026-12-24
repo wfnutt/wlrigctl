@@ -1,6 +1,6 @@
 [package]
 name = "wlrigctl"
-version = "0.4.5"
+version = "0.4.6"
 edition = "2021"
 authors = ["Martin Brodbeck <dg2smb@darc.de>", "wfnutt <33999718+wfnutt@users.noreply.github.com>"]
 license = "X11"
@@ -12,9 +12,9 @@ Based upon earlier work on clrigctl, by Martin Brodbeck, DG2SMB.
 [dependencies]
 bincode2 = "2.0.1"
 config = { version = "0.15.22", default-features = false, features = ["toml"] }
-dxr = { version = "0.8.0", features = ["multicall"] }
-dxr_client = { version = "0.8.0", features = ["reqwest", "multicall"] }
-env_logger = "0.10.1"
+dxr = { version = "0.9.0", features = ["multicall"] }
+dxr_client = { version = "0.9.0", features = ["reqwest", "multicall"] }
+env_logger = "0.11.12"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 home = "0.5.5"
 http-body-util = "0.1"
@@ -22,7 +22,7 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 log = "0.4.20"
 rcgen = { version = "0.14", default-features = false, features = ["pem", "aws_lc_rs"] }
-reqwest = { version = "0.13.3", default-features = false, features = ["json", "rustls"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rustls = "0.23"
 rustls-pki-types = "1"
 serde = { version = "1.0.193", features = ["derive"] }

@@ -9,6 +9,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.4.6] - 2026-12-06
+- bump dxr/dxr_client to 0.9.0
+- bump reqwest to 0.13.5
+- bump env_logger to 0.11.12
+- cargo update
+
+---
+
 ## [0.4.5] - 2026-06-28
 
 ### Security
