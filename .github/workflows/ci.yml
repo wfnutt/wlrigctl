@@ -15,9 +15,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: rustup show   # installs toolchain pinned in rust-toolchain.toml
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -38,21 +38,21 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/cache@v5
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         id: cache-cargo-audit
         with:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-${{ runner.os }}
       - if: steps.cache-cargo-audit.outputs.cache-hit != 'true'
         run: cargo install --locked cargo-audit
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: ~/.cargo/advisory-db
           key: advisory-db-${{ github.run_id }}
           restore-keys: advisory-db-
       - run: cargo audit
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         id: cache-cargo-deny
         with:
           path: ~/.cargo/bin/cargo-deny
@@ -69,9 +69,9 @@ jobs:
     needs: [test, audit]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: rustup show   # installs toolchain pinned in rust-toolchain.toml
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -104,7 +104,7 @@ jobs:
     permissions:
       contents: write   # required to create a GitHub Release
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Verify tag matches Cargo.toml version
         run: |
           TAG="${GITHUB_REF_NAME#v}"
@@ -118,7 +118,7 @@ jobs:
           name: wlrigctl-${{ github.sha }}
           path: target/release/
       - run: chmod +x target/release/wlrigctl
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         id: cache-cargo-deb
         with:
           path: ~/.cargo/bin/cargo-deb
