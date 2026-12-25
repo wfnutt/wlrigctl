@@ -1,10 +1,15 @@
 version: 2
+
+# The cooldown skips releases less than two weeks old, so that others have a
+# chance to spot a malicious or broken one first.  Security fixes ignore it.
 updates:
   # Rust crates: one combined PR a month, like a monthly `cargo update`.
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 14
     allow:
       - dependency-type: "all"   # include indirect dependencies
     groups:
@@ -16,6 +21,8 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 14
     groups:
       github-actions:
         patterns: ["*"]
