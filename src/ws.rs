@@ -8,8 +8,9 @@ use rustls_pki_types::pem::PemObject;
 use serde::Deserialize;
 use serde_json::json;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::net::SocketAddr;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::net::{TcpListener, TcpStream};
@@ -91,6 +92,25 @@ fn tls_acceptor_from_der(cert_der: Vec<u8>, key_der: Vec<u8>) -> io::Result<TlsA
     )
 }
 
+/// Permission bits for the private key file: owner read/write, nobody else.
+const PRIVATE_KEY_MODE: u32 = 0o600;
+
+/// Write `key_pem` to `path`, readable only by the owner.
+///
+/// `mode()` applies only when the file is created, so there is no moment at
+/// which a new key is readable by others.  A file that already exists keeps
+/// its old permissions, so they are tightened before the key is written.
+fn write_private_key(path: &Path, key_pem: &str) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(PRIVATE_KEY_MODE)
+        .open(path)?;
+    file.set_permissions(fs::Permissions::from_mode(PRIVATE_KEY_MODE))?;
+    file.write_all(key_pem.as_bytes())
+}
+
 /// Return a [`TlsAcceptor`] backed by a self-signed certificate that is
 /// **saved to `config_dir`** so it persists across daemon restarts.
 ///
@@ -107,6 +127,15 @@ fn persistent_self_signed_acceptor(config_dir: &Path, addr: SocketAddr) -> io::R
     let key_path = config_dir.join("ws-key.pem");
 
     if cert_path.exists() && key_path.exists() {
+        // Earlier versions saved the key with the umask's default permissions.
+        if let Err(e) = fs::set_permissions(&key_path, fs::Permissions::from_mode(PRIVATE_KEY_MODE))
+        {
+            warn!(
+                "WebSocket TLS: could not restrict permissions on {}: {e}",
+                key_path.display()
+            );
+        }
+
         let cert_str = cert_path.to_str().unwrap_or("");
         let key_str = key_path.to_str().unwrap_or("");
         match load_tls_acceptor(cert_str, key_str) {
@@ -131,7 +160,7 @@ fn persistent_self_signed_acceptor(config_dir: &Path, addr: SocketAddr) -> io::R
 
     fs::create_dir_all(config_dir)?;
     fs::write(&cert_path, cert_pem)?;
-    fs::write(&key_path, key_pem)?;
+    write_private_key(&key_path, &key_pem)?;
     info!(
         "WebSocket TLS: generated self-signed certificate, saved to {}",
         cert_path.display()
@@ -405,6 +434,71 @@ mod tests {
         let dir = std::env::temp_dir().join(name);
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    /// Return the permission bits of `path`, without the file-type bits.
+    fn permission_bits(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    fn set_permission_bits(path: &Path, bits: u32) {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(bits)).unwrap();
+    }
+
+    #[test]
+    fn generated_key_is_owner_only() {
+        let dir = fresh_test_dir("wlrigctl-ws-test-key-new");
+        persistent_self_signed_acceptor(&dir, test_addr()).unwrap();
+        assert_eq!(permission_bits(&dir.join("ws-key.pem")), 0o600);
+    }
+
+    #[test]
+    fn existing_loose_key_is_tightened_without_regeneration() {
+        let dir = fresh_test_dir("wlrigctl-ws-test-key-existing");
+        let cert_path = dir.join("ws-cert.pem");
+        let key_path = dir.join("ws-key.pem");
+        persistent_self_signed_acceptor(&dir, test_addr()).unwrap();
+        set_permission_bits(&key_path, 0o644);
+        let cert_before = std::fs::read(&cert_path).unwrap();
+        let key_before = std::fs::read(&key_path).unwrap();
+
+        persistent_self_signed_acceptor(&dir, test_addr()).unwrap();
+
+        assert_eq!(permission_bits(&key_path), 0o600);
+        // A changed certificate would invalidate the browser's exception.
+        assert_eq!(std::fs::read(&cert_path).unwrap(), cert_before);
+        assert_eq!(std::fs::read(&key_path).unwrap(), key_before);
+    }
+
+    #[test]
+    fn key_regenerated_over_loose_corrupt_file_is_owner_only() {
+        let dir = fresh_test_dir("wlrigctl-ws-test-key-corrupt");
+        let key_path = dir.join("ws-key.pem");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ws-cert.pem"), b"not a cert").unwrap();
+        std::fs::write(&key_path, b"not a key").unwrap();
+        set_permission_bits(&key_path, 0o644);
+
+        persistent_self_signed_acceptor(&dir, test_addr()).unwrap();
+
+        assert_eq!(permission_bits(&key_path), 0o600);
+        assert!(PrivateKeyDer::from_pem_file(&key_path).is_ok());
+    }
+
+    /// With no certificate file, the load path is skipped entirely, so the
+    /// write path alone must tighten a key file that already exists.
+    #[test]
+    fn key_written_over_loose_file_without_cert_is_owner_only() {
+        let dir = fresh_test_dir("wlrigctl-ws-test-key-no-cert");
+        let key_path = dir.join("ws-key.pem");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&key_path, b"not a key").unwrap();
+        set_permission_bits(&key_path, 0o644);
+
+        persistent_self_signed_acceptor(&dir, test_addr()).unwrap();
+
+        assert_eq!(permission_bits(&key_path), 0o600);
+        assert!(PrivateKeyDer::from_pem_file(&key_path).is_ok());
     }
 
     /// Connect to `acceptor` over loopback with a client that trusts only the

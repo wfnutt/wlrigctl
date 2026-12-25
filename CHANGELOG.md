@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+- ws: save the generated TLS private key (`ws-key.pem`) as owner-only (0600),
+  and tighten an existing key file on startup. The certificate is unchanged.
+
 ---
 
 ## [0.4.6] - 2026-12-06
