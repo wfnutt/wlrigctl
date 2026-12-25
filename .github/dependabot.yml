@@ -1,0 +1,21 @@
+version: 2
+updates:
+  # Rust crates: one combined PR a month, like a monthly `cargo update`.
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    allow:
+      - dependency-type: "all"   # include indirect dependencies
+    groups:
+      rust-crates:
+        patterns: ["*"]
+
+  # Actions used in .github/workflows: one combined PR a month.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      github-actions:
+        patterns: ["*"]
