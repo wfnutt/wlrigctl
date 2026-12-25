@@ -11,6 +11,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - ws: save the generated TLS private key (`ws-key.pem`) as owner-only (0600),
   and tighten an existing key file on startup. The certificate is unchanged.
 
+### Changed
+- build: bump the pinned Rust toolchain from 1.95.0 to 1.100.1
+
 ---
 
 ## [0.4.6] - 2026-12-06
