@@ -5,14 +5,6 @@ See CLAUDE.md for design decisions and known quirks.
 
 ---
 
-## Dependency maintenance
-
-- **Unify reqwest versions** — we use reqwest 0.13; `dxr_client 0.7.1` pins
-  reqwest 0.12, so both are compiled.  Watch for a `dxr_client` release that
-  supports 0.13 (or consider whether we can vendor/patch it).
-
----
-
 ## Configuration
 
 - **Validate `interval` lower bound** — `interval = 0` in `[wavelog]` causes

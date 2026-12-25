@@ -7,21 +7,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Security
-- ws: save the generated TLS private key (`ws-key.pem`) as owner-only (0600),
-  and tighten an existing key file on startup. The certificate is unchanged.
-
-### Changed
-- build: bump the pinned Rust toolchain from 1.95.0 to 1.100.1
-
 ---
 
-## [0.4.6] - 2026-12-06
-- bump dxr/dxr_client to 0.9.0
-- bump reqwest to 0.13.5
-- bump env_logger to 0.11.12
+## [0.4.6] - Unreleased
+
+### Security
+- ws: the generated TLS private key (`ws-key.pem`) is now readable only by its
+  owner (0600).  Previously other users on the same machine might have been able
+  to read it.  An existing key file is tightened at startup; the certificate is
+  unchanged, so browsers will not ask you to accept it again.
+
+### Changed
+- OpenSSL is no longer a dependency; all TLS now goes through rustls
+- dxr / dxr_client bumped to 0.9.0, reqwest to 0.13.5, env_logger to 0.11
 - cargo update
-- ws: replace rustls's deprecated `ServerConfig::builder()`; add TLS handshake tests
+- ws: replace rustls's deprecated `ServerConfig::builder()`; TLS behaviour is
+  unchanged
+- Rust toolchain bumped from 1.95.0 to 1.100.1
+
+### Added
+- Tests: TLS handshake, mismatched certificate and key, and private key file
+  permissions
+- Dependabot config: monthly grouped updates for crates and GitHub Actions
 
 ---
 
