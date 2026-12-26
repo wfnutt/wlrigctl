@@ -68,8 +68,8 @@ This software currently only works on Linux.
 
 _Windows and MacOS will never be supported. Stop using them._
 
-Requires Rust 1.95.0 or later.  If you use `rustup`, the correct toolchain is
-selected automatically from `rust-toolchain.toml` in the repository root.
+Built and tested with the Rust version pinned in `rust-toolchain.toml`, in the
+repository root.  If you use `rustup`, that toolchain is selected automatically.
 
 ```
 $ git clone -b main --single-branch --no-tags \
@@ -88,34 +88,41 @@ $ cp /usr/share/wlrigctl/example.toml ~/.config/wlrigctl/config.toml
 $ $EDITOR ~/.config/wlrigctl/config.toml
 ```
 
+The `[wavelog]`, `[flrig]`, `[CAT]` and `[WSJTX]` sections are all required, even
+if you don't use every feature.  Start from the example file, which has a value
+for every required setting.
+
 Key settings:
 
 **`[wavelog]`**
 - `url` — your Wavelog instance URL; must end with `/index.php/api/radio`
+- `qso_url` — where QSOs captured from WSJT-X are sent; ends with `/api/qso`
 - `key` — API key generated in the Wavelog admin panel under *Station → API Keys*
 - `identifier` — short label for this station (shown in Wavelog's radio list)
 - `station_profile_id` — station profile index; most users need `1`
+- `interval` — how often to poll FLRig, in milliseconds
 - `cat_url` — set to `http://127.0.0.1:54321` so Wavelog auto-registers the CAT
   callback; without it the bandmap QSY button requires manual admin configuration
 
 **`[flrig]`**
-- `host` / `port` — address of your running FLRig instance (default: `http://127.0.0.1:12345`)
+- `host` / `port` — address of your running FLRig instance (example: `http://127.0.0.1` and `12345`)
 - `maxpower` — rig's maximum power in watts; FLRig reports power as 0–100% and
   this scales it to an absolute wattage for Wavelog
 
-**`[CAT]`** *(optional — needed for bandmap QSY)*
-- `port` — TCP port the CAT server listens on (default `54321`)
+**`[CAT]`** *(used for bandmap QSY)*
+- `port` — TCP port the CAT server listens on (example: `54321`)
 - `cw_mode` / `rtty_mode` / `digital_mode` — FLRig mode strings for your rig;
   defaults work for ICOM; see `example.toml` for Yaesu, Kenwood, Elecraft variants
 - `wavelog_origin` — if Wavelog is served over HTTPS, set this to your Wavelog
   URL origin to guard against CSRF; see `example.toml` for details
 
-**`[WSJTX]`** *(optional — needed for WSJT-X QSO capture)*
-- `host` / `port` — bind address for the WSJT-X UDP listener (default `127.0.0.1:2237`);
+**`[WSJTX]`** *(used for WSJT-X QSO capture)*
+- `host` / `port` — bind address for the WSJT-X UDP listener (example: `127.0.0.1` and `2237`);
   must match the UDP destination configured in WSJT-X settings
 
 > **Note:** The section names `[CAT]` and `[WSJTX]` must be uppercase in your
-> config file.  Lowercase `[cat]` or `[wsjtx]` will silently fail to load.
+> config file.  With lowercase `[cat]` or `[wsjtx]`, wlrigctl exits at startup
+> with a "missing configuration field" error.
 
 > **UK deployments:** The CAT server enforces UK Ofcom amateur band allocations
 > (Foundation licence, Tables A–C) and rejects any QSY to a frequency outside
@@ -137,16 +144,27 @@ The service produces no output in normal operation.  To enable logging, set
 `RUST_LOG` before starting it:
 
 ```
-$ RUST_LOG=info wlrigctl            # startup banners and mode changes only
+$ RUST_LOG=info wlrigctl            # startup, QSY requests and FLRig errors
 $ RUST_LOG=wlrigctl=debug wlrigctl  # verbose, suppresses dependency library noise
 $ RUST_LOG=debug wlrigctl           # very verbose including all dependencies
 ```
 
-When running as a systemd service, uncomment the `Environment=` line in the
-unit file:
+When running as a systemd service, open an override file:
 
 ```
 $ systemctl --user edit wlrigctl.service
+```
+
+Add these lines between the marker comments, then restart the service:
+
+```
+[Service]
+Environment=RUST_LOG=info
+```
+
+```
+$ systemctl --user restart wlrigctl.service
+$ journalctl --user -u wlrigctl.service -f
 ```
 
 ## WebSocket browser setup (one-time per Chrome restart)
