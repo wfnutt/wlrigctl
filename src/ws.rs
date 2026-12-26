@@ -34,8 +34,8 @@ pub struct WsSettings {
     /// Path to a PEM-encoded TLS certificate.  Must be set together with
     /// `tls_key`.  When both are absent a self-signed certificate is
     /// generated and saved in the wlrigctl config directory so it survives
-    /// restarts.  Use `mkcert` to generate a browser-trusted cert — see
-    /// `example.toml` for instructions.
+    /// restarts.  See `example.toml` for how browsers treat that
+    /// certificate, and why `mkcert` is not recommended.
     pub tls_cert: Option<String>,
     /// Path to a PEM-encoded private key (PKCS#8 or RSA).
     pub tls_key: Option<String>,
@@ -120,8 +120,8 @@ fn write_private_key(path: &Path, key_pem: &str) -> io::Result<()> {
 /// are regenerated.
 ///
 /// Because the certificate is stable across restarts, the browser only
-/// needs to accept the one-time security exception once.  Users who want
-/// to avoid the exception entirely should use `mkcert` (see `example.toml`).
+/// needs to accept the security exception once (Chrome forgets it on
+/// restart; see `example.toml`).
 fn persistent_self_signed_acceptor(config_dir: &Path, addr: SocketAddr) -> io::Result<TlsAcceptor> {
     let cert_path = config_dir.join("ws-cert.pem");
     let key_path = config_dir.join("ws-key.pem");
