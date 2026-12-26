@@ -7,7 +7,7 @@ v0.4.y branch is currently being supported with security updates.
 | Version | Supported          |
 | ------- | ------------------ |
 | 0.4.y   | :white_check_mark: |
-| < 4.0   | :x:                |
+| < 0.4   | :x:                |
 
 ## Reporting a Vulnerability
 
