@@ -9,7 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [0.4.6] - Unreleased
+## [0.4.6] - 2026-12-26
 
 ### Security
 - ws: the generated TLS private key (`ws-key.pem`) is now readable only by its
