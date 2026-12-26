@@ -22,7 +22,7 @@ Four concurrent async tasks glued together with `Arc<FLRig>`:
 | `wavelog_thread` | FLRig → Wavelog | XMLRPC poll + HTTP POST |
 | `wsjtx_thread` | WSJT-X → Wavelog | UDP receive + HTTP POST |
 | `CAT_thread` | Wavelog → FLRig | HTTP GET receive + XMLRPC |
-| `ws_thread` *(optional)* | FLRig → browser | WebSocket push |
+| `ws_thread` | FLRig → browser | WebSocket push |
 
 `wavelog_thread` and `ws_thread` share a `tokio::sync::watch` channel;
 `wavelog_thread` publishes on every rig-state change, `ws_thread` fans the
@@ -48,10 +48,10 @@ out); selecting MED (index 1) **does** (N indicator comes on).  The correct
 `cw_bw_index` value is therefore 1, not 0.
 
 `cw_bw_index` is an index into FLRig's bandwidth table, **not a value in Hz**.
-When set, `set_mode` calls `rig.set_bw` with that index after every CW mode
-change.  This is necessary because FLRig resets bandwidth to a wide default
-when applying a mode change; without the follow-up call the narrow filter is
-not restored.
+When set, `set_mode` calls `rig.set_bw` with that index on every request for
+CW, even if the rig is already in CW.  FLRig resets bandwidth to a wide default
+when applying a mode change, and band memory may have switched the rig to CW
+before `set_mode` looks, so the call must not depend on the mode having changed.
 
 The `cw_narrow_index` helper in `flrig.rs` encapsulates the two-condition check
 (target mode is CW AND `cw_bw_index` is configured) and returns the index
@@ -72,9 +72,10 @@ unfamiliar string.
 ### FT8 frequency detection is heuristic (cat.rs `is_ft8`)
 When Wavelog sends a CAT QSY request, the mode hint from the bandmap is
 unreliable. `is_ft8()` checks whether the target frequency falls within ±2–3 kHz
-of the ten known FT8 dial frequencies and forces the correct digital mode
-regardless of what Wavelog says. The FT8 frequency list is **hardcoded** in
-`cat.rs:74`; update it if the band plan changes.
+of a known FT8 dial frequency and, for `digi` and `rtty` requests only, picks
+the rig's digital mode instead of RTTY. The built-in list of ten frequencies is
+`DEFAULT_FT8_FREQS` in `cat.rs`; `ft8_frequencies` in `[CAT]` replaces it
+without recompiling.
 
 ### Power scaling (flrig.rs `rig_power_watts`)
 FLRig reports transmit power as a 0–100 percentage of the rig's maximum. The
@@ -89,11 +90,13 @@ and discarded. If WSJT-X changes its schema number, `decode_hdr` will return
 `UnsupportedSchema` for every packet.
 
 ### Config section names must match exactly (`[CAT]` and `[WSJTX]`)
-The `config` crate v0.13 does **not** lowercase keys. The `Settings` struct uses
-`#[serde(rename = "CAT")]` and `#[serde(rename = "WSJTX")]` so that the TOML
-section names `[CAT]` and `[WSJTX]` map to the snake_case Rust fields `cat` and
-`wsjtx`. Config files must use the uppercase names; lowercase `[cat]`/`[wsjtx]`
-will not deserialise.
+The `config` crate does **not** lowercase keys (checked with v0.15). The
+`Settings` struct uses `#[serde(rename = "CAT")]` and
+`#[serde(rename = "WSJTX")]` so that the TOML section names `[CAT]` and
+`[WSJTX]` map to the snake_case Rust fields `cat` and `wsjtx`. Config files
+must use the uppercase names. Both sections are required: if either is missing
+or lowercase, wlrigctl exits at startup with
+`missing configuration field "CAT"` (or `"WSJTX"`).
 
 ### CAT frequency allowlist is UK-only and has no config override (`cat.rs`)
 `AMATEUR_BANDS_HZ` enumerates the UK Ofcom amateur allocations available to
@@ -135,18 +138,18 @@ response.
 ### WebSocket server architecture (`ws.rs`)
 Wavelog's WebSocket support is designed around WaveLogGate (the Electron
 desktop companion), which acts as the WS *server* on port 54323 (WSS); the
-browser connects outbound to it.  wlrigctl provides the same server role: when
-`[websocket]` is present in the config it binds a **WSS** server (default
-`127.0.0.1:54323`) and pushes `radio_status` JSON frames matching the
-WaveLogGate wire format.
+browser connects outbound to it.  wlrigctl provides the same server role: it
+binds a **WSS** server (default `127.0.0.1:54323`) and pushes `radio_status`
+JSON frames matching the WaveLogGate wire format.
 
 TLS is mandatory — Wavelog's `cat.js` hardcodes `wss://127.0.0.1:54323/`
 (WSS), and browsers refuse mixed-content `ws://` connections from HTTPS pages.
 If no `tls_cert`/`tls_key` are configured, a self-signed certificate is
 generated using `rcgen` and **saved to `~/.config/wlrigctl/ws-cert.pem`** on
 first run; subsequent starts reload the same cert so the browser's one-time
-security exception remains valid.  Users who want no browser warning should use
-`mkcert` — see `example.toml`.
+security exception remains valid.  `example.toml` advises against using `mkcert`
+to avoid the browser warning, because it installs a root CA in the system trust
+store; the recommendation for Chrome users is to use Firefox for Wavelog.
 
 The `[websocket]` config section is **optional**; the server always starts on
 `127.0.0.1:54323` with auto-generated TLS even when the section is absent.
@@ -164,13 +167,14 @@ the Wavelog admin panel.
 | `dxr` | XMLRPC types (`TryFromValue`) used directly for multicall result extraction |
 | `bincode2` | WSJT-X UDP packet deserialisation |
 | `hyper` / `hyper-util` | CAT HTTP server (Wavelog → us) |
-| `reqwest` | Wavelog HTTP client (us → Wavelog), rustls-tls backend |
+| `reqwest` | Wavelog HTTP client (us → Wavelog), rustls backend |
 | `config` | TOML config file loading (toml feature; yaml feature not needed) |
 | `home` | XDG-aware home directory (replaces deprecated std::env::home_dir) |
 | `tokio-tungstenite` | WebSocket server (wraps tungstenite over tokio TLS TCP) |
 | `tokio-rustls` | TLS acceptor wrapping each TCP stream before WebSocket upgrade |
-| `rustls` / `rustls-pemfile` | TLS server config; PEM cert/key file loading |
+| `rustls` / `rustls-pki-types` | TLS server config; PEM cert/key file loading |
 | `rcgen` | Self-signed certificate generation when no cert files are configured |
 | `futures-util` | `SinkExt`/`StreamExt` traits needed by tungstenite async API |
-| `quick-xml` | Pulled in transitively; not used directly |
+| `tokio-util` | `CancellationToken`, used to shut the tasks down cleanly |
+| `quick-xml` | Pulled in transitively by `dxr`; not used directly |
 
