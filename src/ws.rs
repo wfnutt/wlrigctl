@@ -501,12 +501,13 @@ mod tests {
         assert!(PrivateKeyDer::from_pem_file(&key_path).is_ok());
     }
 
-    /// Connect to `acceptor` over loopback with a client that trusts only the
-    /// certificate saved in `dir`, and check that data crosses the connection.
-    async fn assert_handshake_succeeds(acceptor: TlsAcceptor, dir: &Path) {
-        let cert = CertificateDer::from_pem_file(dir.join("ws-cert.pem")).unwrap();
+    /// Connect to `addr` over TLS with a client that trusts only `cert`.
+    async fn connect_tls_client(
+        addr: SocketAddr,
+        cert: CertificateDer<'static>,
+    ) -> tokio_rustls::client::TlsStream<TcpStream> {
         let mut roots = rustls::RootCertStore::empty();
-        roots.add(cert.clone()).unwrap();
+        roots.add(cert).unwrap();
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let client_config = rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -514,6 +515,20 @@ mod tests {
             .with_root_certificates(roots)
             .with_no_client_auth();
         let connector = tokio_rustls::TlsConnector::from(Arc::new(client_config));
+
+        let tcp = TcpStream::connect(addr).await.unwrap();
+        // Wavelog connects by IP address, so verify the cert against that.
+        let name = rustls::pki_types::ServerName::try_from("127.0.0.1").unwrap();
+        connector
+            .connect(name, tcp)
+            .await
+            .expect("client handshake")
+    }
+
+    /// Connect to `acceptor` over loopback with a client that trusts only the
+    /// certificate saved in `dir`, and check that data crosses the connection.
+    async fn assert_handshake_succeeds(acceptor: TlsAcceptor, dir: &Path) {
+        let cert = CertificateDer::from_pem_file(dir.join("ws-cert.pem")).unwrap();
 
         // Port 0 asks the OS for any free port, so tests can run in parallel.
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -526,13 +541,7 @@ mod tests {
             tls.shutdown().await.unwrap();
         };
         let client = async {
-            let tcp = TcpStream::connect(addr).await.unwrap();
-            // Wavelog connects by IP address, so verify the cert against that.
-            let name = rustls::pki_types::ServerName::try_from("127.0.0.1").unwrap();
-            let mut tls = connector
-                .connect(name, tcp)
-                .await
-                .expect("client handshake");
+            let mut tls = connect_tls_client(addr, cert.clone()).await;
             let served = tls.get_ref().1.peer_certificates().unwrap().to_vec();
             let mut received = Vec::new();
             tls.read_to_end(&mut received).await.unwrap();
@@ -575,6 +584,91 @@ mod tests {
         let key = dir_b.join("ws-key.pem");
         let result = load_tls_acceptor(cert.to_str().unwrap(), key.to_str().unwrap());
         assert!(result.is_err(), "cert paired with another cert's key");
+    }
+
+    fn rig_state(frequency: &str) -> Option<Arc<RadioData>> {
+        Some(Arc::new(RadioData {
+            key: "k".to_string(),
+            radio: "IC-703".to_string(),
+            frequency: frequency.to_string(),
+            mode: "USB".to_string(),
+            power: "10".to_string(),
+            cat_url: None,
+        }))
+    }
+
+    /// Run `handle_client` against a real WebSocket client over TLS.
+    ///
+    /// The rig state starts as `initial` and changes to each of `updates` in
+    /// turn, once the client has received everything sent before it.  Checks
+    /// that the client sees exactly those frequencies, in order, and that the
+    /// handler then stops when the daemon shuts down.
+    async fn assert_client_receives(
+        dir_name: &str,
+        initial: Option<Arc<RadioData>>,
+        updates: &[&str],
+    ) {
+        let dir = fresh_test_dir(dir_name);
+        let acceptor = persistent_self_signed_acceptor(&dir, test_addr()).unwrap();
+        let cert = CertificateDer::from_pem_file(dir.join("ws-cert.pem")).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = watch::channel(initial.clone());
+        let token = CancellationToken::new();
+
+        let server = async {
+            let (tcp, peer) = listener.accept().await.unwrap();
+            handle_client(tcp, peer, rx, token.clone(), acceptor).await;
+        };
+        let client = async {
+            let tls = connect_tls_client(addr, cert).await;
+            let (mut ws, _) = tokio_tungstenite::client_async(format!("wss://{addr}/"), tls)
+                .await
+                .expect("WebSocket handshake");
+
+            if let Some(data) = initial {
+                assert_eq!(next_frequency(&mut ws).await, data.frequency);
+            }
+            for frequency in updates {
+                tx.send(rig_state(frequency)).unwrap();
+                assert_eq!(next_frequency(&mut ws).await, *frequency);
+            }
+
+            token.cancel();
+            // The handler drops the connection, so no further message arrives.
+            assert!(!matches!(ws.next().await, Some(Ok(_))));
+        };
+
+        let both = async { tokio::join!(server, client) };
+        tokio::time::timeout(Duration::from_secs(10), both)
+            .await
+            .expect("WebSocket exchange timed out");
+    }
+
+    /// Return the frequency in the next `radio_status` message from `ws`.
+    async fn next_frequency<S>(ws: &mut tokio_tungstenite::WebSocketStream<S>) -> String
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        let msg = ws.next().await.expect("connection closed").unwrap();
+        let json: serde_json::Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
+        assert_eq!(json["type"], "radio_status");
+        json["frequency"].to_string()
+    }
+
+    #[tokio::test]
+    async fn client_receives_current_state_then_updates() {
+        assert_client_receives(
+            "wlrigctl-ws-test-client-state",
+            rig_state("14074000"),
+            &["7074000", "3575000"],
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn client_connecting_before_first_poll_receives_first_update() {
+        assert_client_receives("wlrigctl-ws-test-client-no-state", None, &["7074000"]).await;
     }
 
     #[test]
