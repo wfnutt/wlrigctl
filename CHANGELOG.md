@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+- CAT: only `GET` requests tune the rig.  Previously any HTTP method did,
+  including the `OPTIONS` request a browser may send to ask permission first.
+
 ---
 
 ## [0.4.6] - 2026-12-26

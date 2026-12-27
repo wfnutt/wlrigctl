@@ -12,8 +12,9 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 
 use hyper::body::Bytes;
-use hyper::header::CONTENT_TYPE;
-use hyper::{Request, Response, StatusCode};
+use hyper::header::{HeaderValue, ALLOW, CONTENT_TYPE};
+use hyper::http::response::Builder;
+use hyper::{Method, Request, Response, StatusCode};
 use std::convert::Infallible;
 use std::str::FromStr;
 
@@ -219,6 +220,26 @@ fn http_err_str(status: StatusCode, msg: impl Into<String>) -> HttpResponse {
     }
 }
 
+// The only HTTP methods the CAT server accepts.  GET tunes the rig; OPTIONS is
+// the browser asking permission first, and must not.
+const ALLOWED_METHODS: &str = "GET, OPTIONS";
+
+// Start a reply that JavaScript on another site, i.e. Wavelog, may read.
+fn cors_response(status: StatusCode) -> Builder {
+    Response::builder()
+        .status(status)
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Access-Control-Allow-Methods", ALLOWED_METHODS)
+        .header("Access-Control-Allow-Headers", "Content-Type")
+}
+
+fn method_not_allowed() -> HttpResponse {
+    let mut resp = http_err_str(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
+    resp.headers_mut()
+        .insert(ALLOW, HeaderValue::from_static(ALLOWED_METHODS));
+    resp
+}
+
 // Returns true if the request's Origin header matches `expected` exactly.
 // browsers set Origin automatically and JS cannot override it, so this
 // reliably blocks cross-origin browser CSRF.  Local non-browser processes
@@ -325,6 +346,16 @@ async fn qsy<B>(
         }
     }
 
+    if req.method() == Method::OPTIONS {
+        return Ok(cors_response(StatusCode::NO_CONTENT)
+            .body(Full::default())
+            .unwrap());
+    }
+    if req.method() != Method::GET {
+        debug!("qsy: refused method {}", req.method());
+        return Ok(method_not_allowed());
+    }
+
     let qsyinfo = match parse_qsy_path(&req) {
         Err(e) => return Ok(*e), // Infallible
         Ok(q) => q,
@@ -374,12 +405,8 @@ async fn qsy<B>(
     })
     .to_string();
 
-    Ok(Response::builder()
-        .status(200)
+    Ok(cors_response(StatusCode::OK)
         .header(CONTENT_TYPE, "application/json")
-        .header("Access-Control-Allow-Origin", "*")
-        .header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        .header("Access-Control-Allow-Headers", "Content-Type")
         .body(Full::new(Bytes::from(body)))
         .unwrap())
 }
@@ -1627,6 +1654,57 @@ mod tests {
                 .await;
             assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "path {path}");
         }
+        assert!(fake.is_untouched());
+    }
+
+    #[tokio::test]
+    async fn qsy_options_answers_without_tuning() {
+        let fake = FakeRig::start().await;
+        let resp = fake
+            .qsy(make_request(
+                "OPTIONS",
+                "/7150000/lsb",
+                Some(WAVELOG_ORIGIN),
+            ))
+            .await;
+
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+        assert_eq!(resp.headers()["access-control-allow-origin"], "*");
+        assert_eq!(
+            resp.headers()["access-control-allow-methods"],
+            "GET, OPTIONS"
+        );
+        assert!(fake.is_untouched());
+    }
+
+    #[tokio::test]
+    async fn qsy_other_methods_refused() {
+        let fake = FakeRig::start().await;
+        for method in ["POST", "PUT", "DELETE", "HEAD", "PATCH"] {
+            let resp = fake
+                .qsy(make_request(method, "/7150000/lsb", Some(WAVELOG_ORIGIN)))
+                .await;
+            assert_eq!(
+                resp.status(),
+                StatusCode::METHOD_NOT_ALLOWED,
+                "method {method}"
+            );
+            assert_eq!(resp.headers()["allow"], "GET, OPTIONS");
+        }
+        assert!(fake.is_untouched());
+    }
+
+    #[tokio::test]
+    async fn qsy_options_from_other_origin_refused() {
+        let fake = FakeRig::start().await;
+        let resp = fake
+            .qsy(make_request(
+                "OPTIONS",
+                "/7150000/lsb",
+                Some("http://evil.example"),
+            ))
+            .await;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
         assert!(fake.is_untouched());
     }
 }
