@@ -307,9 +307,11 @@ fn wavelog_to_flrig_mode(
     }
 }
 
-async fn qsy(
+// Generic over the request body, which is never read, so that tests can call
+// this without a network connection.
+async fn qsy<B>(
     rig: Arc<flrig::FLRig>,
-    req: Request<hyper::body::Incoming>,
+    req: Request<B>,
     mode_map: Arc<ModeMap>,
     ft8_freqs: Arc<[f64]>,
     wavelog_origin: Option<Arc<String>>,
@@ -452,6 +454,8 @@ pub async fn CAT_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use http_body_util::BodyExt;
+    use std::sync::Mutex;
 
     //////////////////////////////////////////////////////////////
     // Tests for FT8 frequency identification
@@ -1478,5 +1482,151 @@ mod tests {
     fn origin_missing_rejected() {
         let req = Request::builder().uri("/14074000/usb").body(()).unwrap();
         assert!(!check_origin(&req, "https://wavelog.example.org"));
+    }
+
+    //////////////////////////////////////////////////////////////
+    // Tests for qsy(), using a fake FLRig
+    //////////////////////////////////////////////////////////////
+
+    const WAVELOG_ORIGIN: &str = "http://localhost";
+
+    // An XMLRPC server standing in for FLRig.  It is always in USB, accepts
+    // every command, and records the body of each request it receives.
+    struct FakeRig {
+        rig: Arc<flrig::FLRig>,
+        requests: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl FakeRig {
+        async fn start() -> FakeRig {
+            let listener = TcpListener::bind((CAT_BIND_HOST, 0)).await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let requests = Arc::new(Mutex::new(Vec::new()));
+
+            let recorder = requests.clone();
+            tokio::spawn(async move {
+                loop {
+                    let (stream, _) = listener.accept().await.unwrap();
+                    let recorder = recorder.clone();
+                    tokio::spawn(http1::Builder::new().serve_connection(
+                        TokioIo::new(stream),
+                        service_fn(move |req| fake_rig_reply(req, recorder.clone())),
+                    ));
+                }
+            });
+
+            let settings = flrig::FlrigSettings {
+                host: "http://127.0.0.1".to_string(),
+                port,
+                maxpower: 10,
+                cw_bw_index: None,
+            };
+            FakeRig {
+                rig: Arc::new(flrig::FLRig::new(settings, "fake".to_string())),
+                requests,
+            }
+        }
+
+        async fn qsy(&self, req: Request<()>) -> HttpResponse {
+            qsy(
+                self.rig.clone(),
+                req,
+                Arc::new(icom_mode_map()),
+                Arc::from(DEFAULT_FT8_FREQS.as_slice()),
+                Some(Arc::new(WAVELOG_ORIGIN.to_string())),
+            )
+            .await
+            .unwrap()
+        }
+
+        fn received(&self, method: &str, argument: &str) -> bool {
+            let requests = self.requests.lock().unwrap();
+            requests
+                .iter()
+                .any(|body| body.contains(method) && body.contains(argument))
+        }
+
+        fn is_untouched(&self) -> bool {
+            self.requests.lock().unwrap().is_empty()
+        }
+    }
+
+    async fn fake_rig_reply(
+        req: Request<hyper::body::Incoming>,
+        recorder: Arc<Mutex<Vec<String>>>,
+    ) -> Result<HttpResponse, Infallible> {
+        let bytes = req.into_body().collect().await.unwrap().to_bytes();
+        let body = String::from_utf8(bytes.to_vec()).unwrap();
+        // The reply types are the ones FLRig's client methods expect.
+        let value = if body.contains("rig.set_mode") {
+            "<i4>0</i4>"
+        } else {
+            "<string>USB</string>"
+        };
+        recorder.lock().unwrap().push(body);
+
+        let xml = format!(
+            "<?xml version=\"1.0\"?><methodResponse><params><param>\
+             <value>{value}</value></param></params></methodResponse>"
+        );
+        Ok(Response::builder()
+            .header(CONTENT_TYPE, "text/xml")
+            .body(Full::new(Bytes::from(xml)))
+            .unwrap())
+    }
+
+    fn make_request(method: &str, path: &str, origin: Option<&str>) -> Request<()> {
+        let mut builder = Request::builder().method(method).uri(path);
+        if let Some(origin) = origin {
+            builder = builder.header("origin", origin);
+        }
+        builder.body(()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn qsy_get_from_wavelog_tunes_rig() {
+        let fake = FakeRig::start().await;
+        let resp = fake
+            .qsy(make_request("GET", "/7150000/lsb", Some(WAVELOG_ORIGIN)))
+            .await;
+
+        assert_eq!(resp.status(), StatusCode::OK);
+        // Without this header the browser hides the reply from Wavelog, which
+        // then reports that tuning failed.
+        assert_eq!(resp.headers()["access-control-allow-origin"], "*");
+        assert!(fake.received("rig.set_vfo", "7150000"));
+        assert!(fake.received("rig.set_mode", "LSB"));
+    }
+
+    #[tokio::test]
+    async fn qsy_from_other_origins_refused() {
+        let fake = FakeRig::start().await;
+        for origin in [
+            None,
+            Some(""),
+            Some("null"),
+            Some("http://evil.example"),
+            Some("https://localhost"),
+            Some("http://localhost:8080"),
+            Some("http://localhost.evil.example"),
+        ] {
+            let resp = fake.qsy(make_request("GET", "/7150000/lsb", origin)).await;
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "origin {origin:?}");
+        }
+        assert!(fake.is_untouched());
+    }
+
+    #[tokio::test]
+    async fn qsy_out_of_band_leaves_rig_untouched() {
+        let fake = FakeRig::start().await;
+        // 1 Hz fails the plausibility check; LSB at the bottom of 40m fails
+        // the band-edge check.
+        for path in ["/1/usb", "/7000000/lsb"] {
+            let resp = fake
+                .qsy(make_request("GET", path, Some(WAVELOG_ORIGIN)))
+                .await;
+            assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "path {path}");
+        }
+        assert!(fake.is_untouched());
     }
 }
