@@ -49,10 +49,16 @@ async fn main() -> Result<(), std::io::Error> {
         process::exit(1)
     });
 
-    let wavelog_origin = allowed_origin(&settings.wavelog.url).unwrap_or_else(|err| {
+    let bad_wavelog_url = |err: String| -> ! {
         eprintln!("Bad Wavelog address in settings: {err}");
         process::exit(1)
-    });
+    };
+    let wavelog_origin =
+        allowed_origin(&settings.wavelog.url).unwrap_or_else(|err| bad_wavelog_url(err));
+    // Check this now, rather than when the first QSO needs uploading.
+    if let Err(err) = settings.wavelog.qso_url() {
+        bad_wavelog_url(err);
+    }
 
     let radio_id: String = settings.wavelog.identifier.clone();
     let rig = Arc::new(flrig::FLRig::new(settings.flrig, radio_id));

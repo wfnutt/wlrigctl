@@ -19,15 +19,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   or clicking a spot will no longer tune the rig.**  Refused requests are logged
   with both addresses.
 - CAT: wlrigctl exits at startup if that address is not a valid `http://` or
-  `https://` URL.
+  `https://` URL, or if `url` does not end with `/api/radio`.
 
 ### Fixed
 - WSJT-X: if Wavelog refuses a QSO, the log now says so and gives Wavelog's
   reason.  Previously the QSO was lost without any message.
 
 ### Removed
-- CAT: the `wavelog_origin` setting.  A leftover line in `config.toml` is
-  ignored and can be deleted.
+- `wavelog_origin` in `[CAT]`; see above.
+- `qso_url` in `[wavelog]`.  QSOs are now sent to the `/api/qso` that matches
+  `url`.
+- Leftover lines for these settings in `config.toml` are ignored and can be
+  deleted.
 
 ---
 

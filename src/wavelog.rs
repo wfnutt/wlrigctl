@@ -11,8 +11,10 @@ use tokio_util::sync::CancellationToken;
 // settings from .toml file
 #[derive(Debug, Deserialize, Clone)]
 pub struct WavelogSettings {
+    /// Where to report the rig's state: Wavelog's `/api/radio`.  The other
+    /// Wavelog addresses we need are worked out from it; see `qso_url` and
+    /// `cat::allowed_origin`.
     pub url: String,
-    pub qso_url: String,
     pub key: String,
     pub identifier: String,
     pub station_profile_id: u32,
@@ -21,6 +23,19 @@ pub struct WavelogSettings {
     /// live-radio POST so Wavelog can auto-register the CAT callback and show a
     /// "QSY" button in the bandmap without any manual configuration.
     pub cat_url: Option<String>,
+}
+
+impl WavelogSettings {
+    /// Where to send QSOs: `/api/qso`, next door to `/api/radio`.
+    pub fn qso_url(&self) -> Result<String, String> {
+        match self.url.strip_suffix("/radio") {
+            Some(api) if api.ends_with("/api") => Ok(format!("{api}/qso")),
+            _ => Err(format!(
+                "url in [wavelog]: {:?} must end with /api/radio",
+                self.url
+            )),
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -62,8 +77,9 @@ pub async fn upload_wsjtx_qso_data(
         "string": adif_text
     });
 
+    let qso_url = settings.qso_url()?;
     let response = client
-        .post(&settings.qso_url)
+        .post(&qso_url)
         .json(&qso_data)
         .send()
         .await
@@ -76,7 +92,7 @@ pub async fn upload_wsjtx_qso_data(
     }
     let body = response.text().await.unwrap_or_default();
     let reason: String = body.chars().take(MAX_REASON_CHARS).collect();
-    Err(format!("{} answered {status}: {reason}", settings.qso_url))
+    Err(format!("{qso_url} answered {status}: {reason}"))
 }
 
 pub fn wavelog_thread(
@@ -136,11 +152,9 @@ mod tests {
     use super::*;
     use crate::test_server::TestServer;
 
-    fn settings_for(server: &TestServer) -> WavelogSettings {
-        let base = format!("http://127.0.0.1:{}/index.php/api", server.port);
+    fn settings_with_url(url: &str) -> WavelogSettings {
         WavelogSettings {
-            url: format!("{base}/radio"),
-            qso_url: format!("{base}/qso"),
+            url: url.to_string(),
             key: "secret".to_string(),
             identifier: "test-rig".to_string(),
             station_profile_id: 1,
@@ -150,8 +164,45 @@ mod tests {
     }
 
     async fn upload_qso(server: &TestServer) -> Result<(), String> {
+        let url = format!("http://127.0.0.1:{}/index.php/api/radio", server.port);
         let adif = "<call:5>M7CLG<eor>".to_string();
-        upload_wsjtx_qso_data(&Client::new(), &settings_for(server), adif).await
+        upload_wsjtx_qso_data(&Client::new(), &settings_with_url(&url), adif).await
+    }
+
+    #[test]
+    fn qso_url_is_derived_from_url() {
+        for (url, expected) in [
+            (
+                "http://localhost/index.php/api/radio",
+                "http://localhost/index.php/api/qso",
+            ),
+            (
+                "https://log.example.org:8086/wavelog/index.php/api/radio",
+                "https://log.example.org:8086/wavelog/index.php/api/qso",
+            ),
+            // Only the end changes, even if "radio" appears elsewhere.
+            (
+                "http://radio/api/radio/api/radio",
+                "http://radio/api/radio/api/qso",
+            ),
+        ] {
+            assert_eq!(settings_with_url(url).qso_url().as_deref(), Ok(expected));
+        }
+    }
+
+    #[test]
+    fn qso_url_rejects_url_without_api_radio_ending() {
+        for url in [
+            "",
+            "http://localhost",
+            "http://localhost/index.php/api/radio/",
+            "http://localhost/index.php/api/radios",
+            "http://localhost/index.php/api/qso",
+            "http://localhost/index.php/radio",
+        ] {
+            let err = settings_with_url(url).qso_url().unwrap_err();
+            assert!(err.contains("must end with /api/radio"), "{err}");
+        }
     }
 
     #[tokio::test]
@@ -193,10 +244,8 @@ mod tests {
 
     #[tokio::test]
     async fn unreachable_wavelog_is_an_error() {
-        let server = TestServer::start(|_| (StatusCode::CREATED, String::new())).await;
-        let mut settings = settings_for(&server);
         // Nothing listens on port 1.
-        settings.qso_url = "http://127.0.0.1:1/index.php/api/qso".to_string();
+        let settings = settings_with_url("http://127.0.0.1:1/index.php/api/radio");
         let result = upload_wsjtx_qso_data(&Client::new(), &settings, String::new()).await;
         assert!(result.is_err());
     }

@@ -99,7 +99,6 @@ Key settings:
   It must start with the address you use to open Wavelog in your browser, because
   only web pages from that site may tune the rig (`localhost` and `127.0.0.1`
   count as different)
-- `qso_url` — where QSOs captured from WSJT-X are sent; ends with `/api/qso`
 - `key` — API key generated in the Wavelog admin panel under *Station → API Keys*
 - `identifier` — short label for this station (shown in Wavelog's radio list)
 - `station_profile_id` — station profile index; most users need `1`

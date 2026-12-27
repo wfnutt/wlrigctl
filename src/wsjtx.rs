@@ -214,7 +214,6 @@ mod tests {
     fn dummy_settings() -> WavelogSettings {
         WavelogSettings {
             url: "http://localhost/api/radio".to_string(),
-            qso_url: "http://localhost/api/qso".to_string(),
             key: "test".to_string(),
             identifier: "test-rig".to_string(),
             station_profile_id: 1,

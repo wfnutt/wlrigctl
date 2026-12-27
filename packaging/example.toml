@@ -3,12 +3,12 @@
 
 # Used to push data from flrig towards wavelog
 [wavelog]
-# Note: URL should end with "/index.php/api/radio".
+# Note: URL must end with "/index.php/api/radio".  QSOs from WSJT-X are sent to
+# the matching "/index.php/api/qso".
 # It must start with the address you use to open Wavelog in your browser, or
 # clicking a spot will not tune the rig.  http://localhost and http://127.0.0.1
 # count as different addresses.
 url = "http://localhost/index.php/api/radio"
-qso_url = "http://localhost/api/qso"
 key = "wlxxxxxxxxxxxxx"
 identifier = "my-radio-model"
 

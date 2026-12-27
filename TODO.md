@@ -11,14 +11,8 @@ See CLAUDE.md for design decisions and known quirks.
   an unthrottled spin-loop; a minimum of ~50 ms should be enforced at startup
   with a clear error message.
 
-- **Make `qso_url` optional** — users who only want rig control (no WSJT-X QSO
-  upload) are currently forced to supply a placeholder URL.  `Option<String>`
-  with `skip_serializing_if` and a guard in `upload_wsjtx_qso_data` would fix
-  this cleanly.
-
-- **Make `[WSJTX]` section optional** — if `qso_url` is also optional (above),
-  the `[WSJTX]` block should become optional too so a minimal config for
-  rig-control-only use is valid without dummy values.
+- **Make `[WSJTX]` section optional** — users who only want rig control still
+  have to supply it.
 
 ---
 
