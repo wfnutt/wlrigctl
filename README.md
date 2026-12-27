@@ -113,8 +113,10 @@ Key settings:
 - `port` — TCP port the CAT server listens on (example: `54321`)
 - `cw_mode` / `rtty_mode` / `digital_mode` — FLRig mode strings for your rig;
   defaults work for ICOM; see `example.toml` for Yaesu, Kenwood, Elecraft variants
-- `wavelog_origin` — if Wavelog is served over HTTPS, set this to your Wavelog
-  URL origin to guard against CSRF; see `example.toml` for details
+- `wavelog_origin` — only web pages from your Wavelog site may tune the rig.
+  The site is taken from `url` in `[wavelog]`; set this only if your browser
+  opens Wavelog at a different address (`localhost` and `127.0.0.1` count as
+  different)
 
 **`[WSJTX]`** *(used for WSJT-X QSO capture)*
 - `host` / `port` — bind address for the WSJT-X UDP listener (example: `127.0.0.1` and `2237`);

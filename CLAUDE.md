@@ -135,6 +135,16 @@ Wavelog's bandmap makes HTTP requests from browser JavaScript, which requires
 CORS headers (`Access-Control-Allow-*`). Without them the browser blocks the
 response.
 
+### Origin check on CAT requests (`cat.rs` `allowed_origin`, `check_origin`)
+CORS only controls who may *read* a reply, so on its own it would let any web
+page open in the user's browser tune the rig.  `qsy()` therefore refuses any
+request whose `Origin` header is not Wavelog's.  The expected value comes from
+`url` in `[wavelog]`, or from the optional `wavelog_origin` in `[CAT]` when the
+browser uses a different address.  There is deliberately no way to turn it off.
+It guards against web pages only: a local program can send any header it likes.
+
+Only `GET` tunes the rig.  `OPTIONS` gets the CORS headers and nothing else.
+
 ### WebSocket server architecture (`ws.rs`)
 Wavelog's WebSocket support is designed around WaveLogGate (the Electron
 desktop companion), which acts as the WS *server* on port 54323 (WSS); the

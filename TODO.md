@@ -62,13 +62,6 @@ See CLAUDE.md for design decisions and known quirks.
   `&str` (borrowing `self.identifier`) at every call site without any semantic
   change.  Low priority; only matters if called in a hot path.
 
-- **CORS wildcard vs. Origin check** (`cat.rs:314`) — `Access-Control-Allow-Origin: *`
-  and the optional `wavelog_origin` Origin check are logically consistent (the
-  browser rejects the request before a response is sent; the CORS header only
-  controls whether the *response* is readable).  The combination could confuse
-  a future reader.  A short comment explaining why both coexist would prevent
-  a future "simplification" that breaks one of them.
-
 ---
 
 ## Upstream / packaging

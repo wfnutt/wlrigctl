@@ -1,4 +1,4 @@
-use log::{debug, info};
+use log::{debug, error, info};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -10,6 +10,7 @@ use std::net::Ipv4Addr;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
+use url::Url;
 
 use hyper::body::Bytes;
 use hyper::header::{HeaderValue, ALLOW, CONTENT_TYPE};
@@ -120,9 +121,8 @@ pub struct CatSettings {
     /// FT8 dial frequencies in Hz. Overrides the built-in list when present.
     /// Example: ft8_frequencies = [1840000, 3575000, 7074000]
     pub ft8_frequencies: Option<Vec<u64>>,
-    /// Expected value of the HTTP `Origin` header on incoming QSY requests.
-    /// When set, requests whose `Origin` does not match are rejected with 403.
-    /// Protects against browser-based CSRF from pages not served by Wavelog.
+    /// Address at which the browser opens Wavelog, if that differs from the
+    /// `url` in `[wavelog]`.  See `allowed_origin`.
     /// Example: wavelog_origin = "https://wavelog.example.org"
     pub wavelog_origin: Option<String>,
 }
@@ -240,6 +240,29 @@ fn method_not_allowed() -> HttpResponse {
     resp
 }
 
+// Work out the one website whose pages may tune the rig, in the form a browser
+// puts in the Origin header: scheme and host, plus the port if it is not the
+// default for that scheme.
+//
+// This is where the browser opens Wavelog.  Normally that is the site in
+// `wavelog_url`; `wavelog_origin` replaces it when the two differ.
+pub fn allowed_origin(wavelog_origin: Option<&str>, wavelog_url: &str) -> Result<String, String> {
+    let (setting, address) = match wavelog_origin {
+        Some(origin) => ("wavelog_origin in [CAT]", origin),
+        None => ("url in [wavelog]", wavelog_url),
+    };
+    let url = Url::parse(address).map_err(|e| format!("{setting}: {address:?}: {e}"))?;
+
+    // Only web addresses will do.  The url crate gives most others the origin
+    // "null", which browsers also send for some untrusted pages.
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(format!(
+            "{setting}: {address:?} must start with http:// or https://"
+        ));
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
 // Returns true if the request's Origin header matches `expected` exactly.
 // browsers set Origin automatically and JS cannot override it, so this
 // reliably blocks cross-origin browser CSRF.  Local non-browser processes
@@ -335,15 +358,19 @@ async fn qsy<B>(
     req: Request<B>,
     mode_map: Arc<ModeMap>,
     ft8_freqs: Arc<[f64]>,
-    wavelog_origin: Option<Arc<String>>,
+    wavelog_origin: Arc<str>,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
     info!("qsy() called");
 
-    if let Some(expected) = &wavelog_origin {
-        if !check_origin(&req, expected) {
-            debug!("qsy: Origin header missing or does not match configured wavelog_origin");
-            return Ok(http_err_str(StatusCode::FORBIDDEN, "Forbidden"));
-        }
+    if !check_origin(&req, &wavelog_origin) {
+        // Logged as an error because that is all env_logger shows by default,
+        // and Wavelog itself only reports that tuning failed.
+        error!(
+            "Refused a tuning request from {:?}: only {wavelog_origin:?} may tune the rig. \
+             If you open Wavelog at a different address, set wavelog_origin in [CAT].",
+            req.headers().get("origin")
+        );
+        return Ok(http_err_str(StatusCode::FORBIDDEN, "Forbidden"));
     }
 
     if req.method() == Method::OPTIONS {
@@ -414,6 +441,7 @@ async fn qsy<B>(
 #[allow(non_snake_case)]
 pub async fn CAT_thread(
     settings: CatSettings,
+    wavelog_origin: String,
     rig: &Arc<flrig::FLRig>,
     token: CancellationToken,
 ) -> Result<(), std::io::Error> {
@@ -433,7 +461,7 @@ pub async fn CAT_thread(
         None => Arc::from(DEFAULT_FT8_FREQS.as_slice()),
     };
 
-    let wavelog_origin: Option<Arc<String>> = settings.wavelog_origin.map(Arc::new);
+    let wavelog_origin: Arc<str> = wavelog_origin.into();
 
     info!("Listening for CAT requests from Wavelog on: {:#?}", addr);
 
@@ -1512,6 +1540,68 @@ mod tests {
     }
 
     //////////////////////////////////////////////////////////////
+    // Tests for allowed_origin
+    //////////////////////////////////////////////////////////////
+
+    #[test]
+    fn allowed_origin_defaults_to_site_in_wavelog_url() {
+        let cases = [
+            ("http://localhost/index.php/api/radio", "http://localhost"),
+            (
+                "https://log.example.org/wavelog/index.php/api/radio",
+                "https://log.example.org",
+            ),
+            // Browsers leave out the scheme's own port, but keep any other.
+            (
+                "http://localhost:80/index.php/api/radio",
+                "http://localhost",
+            ),
+            ("https://localhost:443/api", "https://localhost"),
+            ("http://localhost:443/api", "http://localhost:443"),
+            ("http://localhost:8086/api", "http://localhost:8086"),
+            ("http://[::1]:8086/api", "http://[::1]:8086"),
+            // Browsers send the host in lower case, and never send a password.
+            ("http://user:pw@Titan.Local/api", "http://titan.local"),
+        ];
+        for (url, expected) in cases {
+            assert_eq!(allowed_origin(None, url).as_deref(), Ok(expected), "{url}");
+        }
+    }
+
+    #[test]
+    fn allowed_origin_setting_overrides_wavelog_url() {
+        let url = "http://localhost/index.php/api/radio";
+        // A trailing slash is an easy mistake, so it must not matter.
+        for setting in ["https://log.example.org", "https://log.example.org/"] {
+            assert_eq!(
+                allowed_origin(Some(setting), url).as_deref(),
+                Ok("https://log.example.org")
+            );
+        }
+    }
+
+    #[test]
+    fn allowed_origin_rejects_unusable_addresses() {
+        for address in [
+            "",
+            "*",
+            "null",
+            "localhost",
+            "localhost:80",
+            "http://",
+            "file:///index.html",
+            "data:text/html,x",
+        ] {
+            let err = allowed_origin(None, address).unwrap_err();
+            assert!(err.contains("url in [wavelog]"), "{err}");
+
+            // A bad override must not fall back to the good url.
+            let err = allowed_origin(Some(address), "http://localhost").unwrap_err();
+            assert!(err.contains("wavelog_origin in [CAT]"), "{err}");
+        }
+    }
+
+    //////////////////////////////////////////////////////////////
     // Tests for qsy(), using a fake FLRig
     //////////////////////////////////////////////////////////////
 
@@ -1560,7 +1650,7 @@ mod tests {
                 req,
                 Arc::new(icom_mode_map()),
                 Arc::from(DEFAULT_FT8_FREQS.as_slice()),
-                Some(Arc::new(WAVELOG_ORIGIN.to_string())),
+                Arc::from(WAVELOG_ORIGIN),
             )
             .await
             .unwrap()

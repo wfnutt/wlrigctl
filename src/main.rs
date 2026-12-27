@@ -12,7 +12,7 @@ use log::info;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::cat::CAT_thread;
+use crate::cat::{allowed_origin, CAT_thread};
 use crate::settings::Settings;
 use crate::wavelog::wavelog_thread;
 use crate::ws::ws_thread;
@@ -47,6 +47,15 @@ async fn main() -> Result<(), std::io::Error> {
         process::exit(1)
     });
 
+    let wavelog_origin = allowed_origin(
+        settings.cat.wavelog_origin.as_deref(),
+        &settings.wavelog.url,
+    )
+    .unwrap_or_else(|err| {
+        eprintln!("Bad Wavelog address in settings: {err}");
+        process::exit(1)
+    });
+
     let radio_id: String = settings.wavelog.identifier.clone();
     let rig = Arc::new(flrig::FLRig::new(settings.flrig, radio_id));
 
@@ -70,7 +79,7 @@ async fn main() -> Result<(), std::io::Error> {
     // Keep the current thread for CAT control requests from Wavelog
     // We gateway these requests back to FLRig after a little bit of massaging
     tokio::select! {
-        result = CAT_thread(settings.cat, &rig, token.clone()) => result,
+        result = CAT_thread(settings.cat, wavelog_origin, &rig, token.clone()) => result,
         _ = shutdown_signal() => {
             info!("Shutdown signal received, stopping tasks");
             token.cancel();

@@ -78,11 +78,15 @@ port = 54321
 #   Elecraft (generic DATA mode):
 # digital_mode = "DATA"
 
-# Origin check — recommended when Wavelog is served over HTTPS.
-# Set this to the exact URL origin of your Wavelog installation (no trailing
-# slash).  When set, the CAT server rejects any QSY request whose HTTP Origin
-# header does not match.  This stops a malicious browser page from QSYing your
-# radio via a CSRF request.
+# Origin check — always on.
+# Only web pages from your Wavelog site may tune the rig.  This stops any other
+# page open in your browser from doing so.  The site is taken from `url` in
+# [wavelog], so most users need not set anything here.
+#
+# Set wavelog_origin only if your browser opens Wavelog at a different address
+# from the one in `url`.  For example, http://localhost and http://127.0.0.1
+# count as different.  If clicking a spot does not tune the rig, look for
+# "Refused a tuning request" in the log, which shows both addresses.
 #
 # NOTE: this only defends against browser-based attacks.  A local process with
 # raw network access can forge any HTTP header and bypass this check entirely.
