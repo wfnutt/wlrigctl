@@ -264,6 +264,22 @@ fn check_origin<B>(req: &Request<B>, expected: &str) -> bool {
     req.headers().get("origin").and_then(|v| v.to_str().ok()) == Some(expected)
 }
 
+// Explain in the log why check_origin turned a request away.
+fn refusal_message(origin: Option<&HeaderValue>, expected: &str) -> String {
+    match origin {
+        // Browsers always send Origin, so this was probably not a web page.
+        None => format!(
+            "Refused a tuning request that did not say which website it came from. \
+             Only web pages from {expected:?} may tune the rig."
+        ),
+        Some(origin) => format!(
+            "Refused a tuning request from {origin:?}: \
+             only web pages from {expected:?} may tune the rig. \
+             If {origin:?} is your Wavelog, change url in [wavelog] to match."
+        ),
+    }
+}
+
 // Parse '/<freq>/<mode>' into a typed struct: Qsy
 fn parse_qsy_path<B>(req: &Request<B>) -> Result<Qsy, Box<HttpResponse>> {
     let parts: Vec<&str> = req
@@ -359,9 +375,8 @@ async fn qsy<B>(
         // Logged as an error because that is all env_logger shows by default,
         // and Wavelog itself only reports that tuning failed.
         error!(
-            "Refused a tuning request from {:?}: only {wavelog_origin:?} may tune the rig. \
-             Change url in [wavelog] to the address you use in your browser.",
-            req.headers().get("origin")
+            "{}",
+            refusal_message(req.headers().get("origin"), &wavelog_origin)
         );
         return Ok(http_err_str(StatusCode::FORBIDDEN, "Forbidden"));
     }
@@ -1529,6 +1544,38 @@ mod tests {
     fn origin_missing_rejected() {
         let req = Request::builder().uri("/14074000/usb").body(()).unwrap();
         assert!(!check_origin(&req, "https://wavelog.example.org"));
+    }
+
+    //////////////////////////////////////////////////////////////
+    // Tests for refusal_message
+    //////////////////////////////////////////////////////////////
+
+    #[test]
+    fn refusal_message_without_origin_does_not_blame_url() {
+        assert_eq!(
+            refusal_message(None, "http://localhost"),
+            "Refused a tuning request that did not say which website it came from. \
+             Only web pages from \"http://localhost\" may tune the rig."
+        );
+    }
+
+    #[test]
+    fn refusal_message_for_other_website_names_both() {
+        let origin = HeaderValue::from_static("http://127.0.0.1");
+        assert_eq!(
+            refusal_message(Some(&origin), "http://localhost"),
+            "Refused a tuning request from \"http://127.0.0.1\": \
+             only web pages from \"http://localhost\" may tune the rig. \
+             If \"http://127.0.0.1\" is your Wavelog, change url in [wavelog] to match."
+        );
+    }
+
+    #[test]
+    fn refusal_message_escapes_garbled_origin() {
+        // Not valid text, so it must not reach the log as it stands.
+        let origin = HeaderValue::from_bytes(b"http://\xff\"x").unwrap();
+        let message = refusal_message(Some(&origin), "http://localhost");
+        assert!(message.contains(r#"from "http://\xff\"x":"#), "{message}");
     }
 
     //////////////////////////////////////////////////////////////
