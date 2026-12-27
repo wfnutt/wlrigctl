@@ -92,6 +92,9 @@ The `[wavelog]`, `[flrig]`, `[CAT]` and `[WSJTX]` sections are all required, eve
 if you don't use every feature.  Start from the example file, which has a value
 for every required setting.
 
+FLRig, WSJT-X and your browser must all run on the same machine as wlrigctl,
+which only uses `127.0.0.1` to talk to them.
+
 Key settings:
 
 **`[wavelog]`**
@@ -107,7 +110,7 @@ Key settings:
   callback; without it the bandmap QSY button requires manual admin configuration
 
 **`[flrig]`**
-- `host` / `port` — address of your running FLRig instance (example: `http://127.0.0.1` and `12345`)
+- `port` — the port FLRig listens on (example: `12345`)
 - `maxpower` — rig's maximum power in watts; FLRig reports power as 0–100% and
   this scales it to an absolute wattage for Wavelog
 
@@ -117,8 +120,8 @@ Key settings:
   defaults work for ICOM; see `example.toml` for Yaesu, Kenwood, Elecraft variants
 
 **`[WSJTX]`** *(used for WSJT-X QSO capture)*
-- `host` / `port` — bind address for the WSJT-X UDP listener (example: `127.0.0.1` and `2237`);
-  must match the UDP destination configured in WSJT-X settings
+- `port` — UDP port to listen on for WSJT-X (example: `2237`); in WSJT-X, set the
+  UDP server to `127.0.0.1` and the same port
 
 > **Note:** The section names `[CAT]` and `[WSJTX]` must be uppercase in your
 > config file.  With lowercase `[cat]` or `[wsjtx]`, wlrigctl exits at startup

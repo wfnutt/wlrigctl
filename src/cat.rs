@@ -1594,7 +1594,6 @@ mod tests {
         async fn start() -> FakeRig {
             let server = TestServer::start(fake_rig_reply).await;
             let settings = flrig::FlrigSettings {
-                host: "http://127.0.0.1".to_string(),
                 port: server.port,
                 maxpower: 10,
                 cw_bw_index: None,

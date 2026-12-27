@@ -29,6 +29,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `wavelog_origin` in `[CAT]`; see above.
 - `qso_url` in `[wavelog]`.  QSOs are now sent to the `/api/qso` that matches
   `url`.
+- `host` in `[flrig]`, `[WSJTX]` and `[websocket]`; wlrigctl now always uses
+  `127.0.0.1`.  **FLRig and WSJT-X must run on the same machine as wlrigctl.**
 - Leftover lines for these settings in `config.toml` are ignored and can be
   deleted.
 

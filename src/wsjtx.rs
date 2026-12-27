@@ -5,7 +5,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fmt::Display;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use tokio::net::UdpSocket;
 use tokio::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -13,9 +13,15 @@ use tokio_util::sync::CancellationToken;
 // Settings from config file
 #[derive(Debug, Deserialize)]
 pub struct WsjtxSettings {
-    pub host: String,
     pub port: u16,
     pub err_timeout: u64,
+}
+
+impl WsjtxSettings {
+    // Loopback only, so that other machines cannot add QSOs to the log.
+    fn bind_addr(&self) -> SocketAddr {
+        SocketAddr::from((Ipv4Addr::LOCALHOST, self.port))
+    }
 }
 
 // Maximum unfragmented UDP payload over Ethernet is 1472 bytes
@@ -211,6 +217,15 @@ mod tests {
     use crate::wavelog::WavelogSettings;
     use reqwest::Client;
 
+    #[test]
+    fn bind_addr_is_loopback() {
+        let settings = WsjtxSettings {
+            port: 2237,
+            err_timeout: 3,
+        };
+        assert_eq!(settings.bind_addr().to_string(), "127.0.0.1:2237");
+    }
+
     fn dummy_settings() -> WavelogSettings {
         WavelogSettings {
             url: "http://localhost/api/radio".to_string(),
@@ -345,10 +360,10 @@ pub fn wsjtx_thread(
     wavelog_settings: WavelogSettings,
     token: CancellationToken,
 ) {
-    let url = format!("{0}:{1}", wsjtx_settings.host, wsjtx_settings.port);
-    info!("Listening for WSJT-X QSO logs on: {url}");
+    let addr = wsjtx_settings.bind_addr();
+    info!("Listening for WSJT-X QSO logs on: {addr}");
     tokio::task::spawn(async move {
-        match UdpSocket::bind(&url).await {
+        match UdpSocket::bind(addr).await {
             Err(e) => error!("couldn't create socket for WSJTX QSO logging: {e}"),
             Ok(socket) => {
                 wsjtx_rxloop(wavelog_settings, socket, wsjtx_settings.err_timeout, token).await

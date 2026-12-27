@@ -2,6 +2,7 @@ use crate::wavelog::RadioData;
 use log::{debug, info, warn};
 use serde::Deserialize;
 use std::fmt;
+use std::net::Ipv4Addr;
 use std::str::FromStr;
 
 use dxr::TryFromValue;
@@ -11,7 +12,6 @@ use url::Url;
 // Settings from .toml file
 #[derive(Debug, Deserialize)]
 pub struct FlrigSettings {
-    pub host: String,
     pub port: u16,
     pub maxpower: u32,
     /// Index into FLRig's bandwidth table to apply after every CW mode change.
@@ -229,7 +229,7 @@ fn cw_narrow_index(mode: Mode, cw_bw_index: Option<u32>) -> Option<u32> {
 
 impl FLRig {
     pub fn new(settings: FlrigSettings, identifier: String) -> FLRig {
-        let url = format!("{0}:{1}/", settings.host, settings.port);
+        let url = format!("http://{}:{}/", Ipv4Addr::LOCALHOST, settings.port);
         let url = Url::parse(&url).unwrap_or_else(|_| panic!("{url} does not parse as a URL"));
         let client: Client = ClientBuilder::new(url).build();
         FLRig {
@@ -366,7 +366,6 @@ mod tests {
 
     fn test_settings() -> FlrigSettings {
         FlrigSettings {
-            host: "http://127.0.0.1".to_string(),
             port: 19999,
             maxpower: 100,
             cw_bw_index: None,

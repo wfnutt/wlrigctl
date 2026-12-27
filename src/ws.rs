@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::fs;
 use std::io::{self, Write};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -26,8 +26,6 @@ use tokio_util::sync::CancellationToken;
 /// `127.0.0.1:54323` using a persistent self-signed TLS certificate.
 #[derive(Debug, Deserialize, Clone, Default)]
 pub struct WsSettings {
-    /// Interface to bind on.  Defaults to `127.0.0.1`.
-    pub host: Option<String>,
     /// TCP port to listen on.  Defaults to `54323` — the port Wavelog's
     /// `cat.js` connects to (`wss://127.0.0.1:54323/`).
     pub port: Option<u16>,
@@ -43,11 +41,7 @@ pub struct WsSettings {
 
 impl WsSettings {
     pub fn bind_addr(&self) -> SocketAddr {
-        let host = self.host.as_deref().unwrap_or("127.0.0.1");
-        let port = self.port.unwrap_or(54323);
-        format!("{host}:{port}")
-            .parse()
-            .unwrap_or_else(|_| "127.0.0.1:54323".parse().unwrap())
+        SocketAddr::from((Ipv4Addr::LOCALHOST, self.port.unwrap_or(54323)))
     }
 }
 
@@ -364,29 +358,15 @@ mod tests {
     }
 
     #[test]
-    fn bind_addr_explicit() {
+    fn bind_addr_explicit_port_stays_on_loopback() {
         let s = WsSettings {
-            host: Some("0.0.0.0".to_string()),
             port: Some(9000),
             tls_cert: None,
             tls_key: None,
         };
         let addr = s.bind_addr();
-        assert_eq!(addr.ip().to_string(), "0.0.0.0");
-        assert_eq!(addr.port(), 9000);
-    }
-
-    #[test]
-    fn bind_addr_invalid_host_falls_back_to_loopback() {
-        let s = WsSettings {
-            host: Some("not-an-ip".to_string()),
-            port: Some(54323),
-            tls_cert: None,
-            tls_key: None,
-        };
-        let addr = s.bind_addr();
         assert_eq!(addr.ip().to_string(), "127.0.0.1");
-        assert_eq!(addr.port(), 54323);
+        assert_eq!(addr.port(), 9000);
     }
 
     fn test_addr() -> SocketAddr {

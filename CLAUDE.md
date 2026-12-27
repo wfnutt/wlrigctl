@@ -145,11 +145,18 @@ It guards against web pages only: a local program can send any header it likes.
 
 Only `GET` tunes the rig.  `OPTIONS` gets the CORS headers and nothing else.
 
+### No `host` settings, and only one Wavelog URL
+FLRig, WSJT-X and the browser all run on the same machine as wlrigctl, so it
+only ever uses `127.0.0.1` for them.  This is deliberate: it leaves no setting
+that could expose a port to the network.  Likewise `url` in `[wavelog]` is the
+only Wavelog address; `WavelogSettings::qso_url` and `allowed_origin` work out
+the rest from it.
+
 ### WebSocket server architecture (`ws.rs`)
 Wavelog's WebSocket support is designed around WaveLogGate (the Electron
 desktop companion), which acts as the WS *server* on port 54323 (WSS); the
 browser connects outbound to it.  wlrigctl provides the same server role: it
-binds a **WSS** server (default `127.0.0.1:54323`) and pushes `radio_status`
+binds a **WSS** server (`127.0.0.1`, default port 54323) and pushes `radio_status`
 JSON frames matching the WaveLogGate wire format.
 
 TLS is mandatory — Wavelog's `cat.js` hardcodes `wss://127.0.0.1:54323/`

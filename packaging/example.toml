@@ -28,8 +28,7 @@ interval = 200
 
 # Used to retrieve data from the radio, to supply live VFO freq to QSO window
 [flrig]
-# Note: Do not forget the "http://".
-host = "http://127.0.0.1"
+# FLRig must run on the same machine as wlrigctl.
 port = 12345
 
 # In Watts; needed to scale 0-100 from FLRig into Watts for Wavelog QSO
@@ -143,7 +142,6 @@ port = 54321
 # Override any of the defaults by adding a [websocket] section:
 #
 # [websocket]
-# host = "127.0.0.1"
 # port = 54323
 # If you have a certificate for 127.0.0.1 from a CA already trusted by
 # your browser, you can point to it here to avoid the setup step entirely:
@@ -156,7 +154,8 @@ port = 54321
 # IMPORTANT: This section name must be uppercase [WSJTX] — lowercase [wsjtx]
 # will not be recognised by the config parser.
 [WSJTX]
-host = "127.0.0.1"
+# WSJT-X must run on the same machine, and send its UDP messages to 127.0.0.1
+# on this port.
 port = 2237
 
 # error timeout in seconds
