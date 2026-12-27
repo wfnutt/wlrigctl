@@ -502,8 +502,7 @@ pub async fn CAT_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use http_body_util::BodyExt;
-    use std::sync::Mutex;
+    use crate::test_server::TestServer;
 
     //////////////////////////////////////////////////////////////
     // Tests for FT8 frequency identification
@@ -1584,40 +1583,25 @@ mod tests {
 
     const WAVELOG_ORIGIN: &str = "http://localhost";
 
-    // An XMLRPC server standing in for FLRig.  It is always in USB, accepts
-    // every command, and records the body of each request it receives.
+    // A server standing in for FLRig.  It is always in USB and accepts every
+    // command.
     struct FakeRig {
         rig: Arc<flrig::FLRig>,
-        requests: Arc<Mutex<Vec<String>>>,
+        server: TestServer,
     }
 
     impl FakeRig {
         async fn start() -> FakeRig {
-            let listener = TcpListener::bind((CAT_BIND_HOST, 0)).await.unwrap();
-            let port = listener.local_addr().unwrap().port();
-            let requests = Arc::new(Mutex::new(Vec::new()));
-
-            let recorder = requests.clone();
-            tokio::spawn(async move {
-                loop {
-                    let (stream, _) = listener.accept().await.unwrap();
-                    let recorder = recorder.clone();
-                    tokio::spawn(http1::Builder::new().serve_connection(
-                        TokioIo::new(stream),
-                        service_fn(move |req| fake_rig_reply(req, recorder.clone())),
-                    ));
-                }
-            });
-
+            let server = TestServer::start(fake_rig_reply).await;
             let settings = flrig::FlrigSettings {
                 host: "http://127.0.0.1".to_string(),
-                port,
+                port: server.port,
                 maxpower: 10,
                 cw_bw_index: None,
             };
             FakeRig {
                 rig: Arc::new(flrig::FLRig::new(settings, "fake".to_string())),
-                requests,
+                server,
             }
         }
 
@@ -1634,39 +1618,29 @@ mod tests {
         }
 
         fn received(&self, method: &str, argument: &str) -> bool {
-            let requests = self.requests.lock().unwrap();
+            let requests = self.server.requests.lock().unwrap();
             requests
                 .iter()
-                .any(|body| body.contains(method) && body.contains(argument))
+                .any(|r| r.body.contains(method) && r.body.contains(argument))
         }
 
         fn is_untouched(&self) -> bool {
-            self.requests.lock().unwrap().is_empty()
+            self.server.requests.lock().unwrap().is_empty()
         }
     }
 
-    async fn fake_rig_reply(
-        req: Request<hyper::body::Incoming>,
-        recorder: Arc<Mutex<Vec<String>>>,
-    ) -> Result<HttpResponse, Infallible> {
-        let bytes = req.into_body().collect().await.unwrap().to_bytes();
-        let body = String::from_utf8(bytes.to_vec()).unwrap();
+    fn fake_rig_reply(body: &str) -> (StatusCode, String) {
         // The reply types are the ones FLRig's client methods expect.
         let value = if body.contains("rig.set_mode") {
             "<i4>0</i4>"
         } else {
             "<string>USB</string>"
         };
-        recorder.lock().unwrap().push(body);
-
         let xml = format!(
             "<?xml version=\"1.0\"?><methodResponse><params><param>\
              <value>{value}</value></param></params></methodResponse>"
         );
-        Ok(Response::builder()
-            .header(CONTENT_TYPE, "text/xml")
-            .body(Full::new(Bytes::from(xml)))
-            .unwrap())
+        (StatusCode::OK, xml)
     }
 
     fn make_request(method: &str, path: &str, origin: Option<&str>) -> Request<()> {

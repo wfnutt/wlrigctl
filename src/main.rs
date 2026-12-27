@@ -1,6 +1,8 @@
 mod cat;
 mod flrig;
 mod settings;
+#[cfg(test)]
+mod test_server;
 mod wavelog;
 mod ws;
 mod wsjtx;

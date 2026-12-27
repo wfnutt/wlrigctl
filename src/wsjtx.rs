@@ -283,7 +283,7 @@ pub async fn decode_hdr(
                 WsjtxMsg::LoggedADIF(msg) => {
                     match upload_wsjtx_qso_data(client, &wavelog_settings, msg.adif_text).await {
                         Ok(_) => Ok(()),
-                        Err(_) => Err(WsjtxError::QSOUploadFailed("upload failure".to_string())),
+                        Err(e) => Err(WsjtxError::QSOUploadFailed(e)),
                     }
                 }
                 msg => {
