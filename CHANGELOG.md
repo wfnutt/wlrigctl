@@ -15,11 +15,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - CAT: the site allowed to tune the rig is now taken from `url` in `[wavelog]`.
-  **If your browser opens Wavelog at a different address, set `wavelog_origin`
-  in `[CAT]`, or clicking a spot will no longer tune the rig.**  Refused
-  requests are logged with both addresses.
+  **`url` must start with the address you use to open Wavelog in your browser,
+  or clicking a spot will no longer tune the rig.**  Refused requests are logged
+  with both addresses.
 - CAT: wlrigctl exits at startup if that address is not a valid `http://` or
-  `https://` URL.  A trailing slash on `wavelog_origin` is now ignored.
+  `https://` URL.
+
+### Removed
+- CAT: the `wavelog_origin` setting.  A leftover line in `config.toml` is
+  ignored and can be deleted.
 
 ---
 

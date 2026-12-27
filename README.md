@@ -95,7 +95,10 @@ for every required setting.
 Key settings:
 
 **`[wavelog]`**
-- `url` — your Wavelog instance URL; must end with `/index.php/api/radio`
+- `url` — your Wavelog instance URL; must end with `/index.php/api/radio`.
+  It must start with the address you use to open Wavelog in your browser, because
+  only web pages from that site may tune the rig (`localhost` and `127.0.0.1`
+  count as different)
 - `qso_url` — where QSOs captured from WSJT-X are sent; ends with `/api/qso`
 - `key` — API key generated in the Wavelog admin panel under *Station → API Keys*
 - `identifier` — short label for this station (shown in Wavelog's radio list)
@@ -113,10 +116,6 @@ Key settings:
 - `port` — TCP port the CAT server listens on (example: `54321`)
 - `cw_mode` / `rtty_mode` / `digital_mode` — FLRig mode strings for your rig;
   defaults work for ICOM; see `example.toml` for Yaesu, Kenwood, Elecraft variants
-- `wavelog_origin` — only web pages from your Wavelog site may tune the rig.
-  The site is taken from `url` in `[wavelog]`; set this only if your browser
-  opens Wavelog at a different address (`localhost` and `127.0.0.1` count as
-  different)
 
 **`[WSJTX]`** *(used for WSJT-X QSO capture)*
 - `host` / `port` — bind address for the WSJT-X UDP listener (example: `127.0.0.1` and `2237`);

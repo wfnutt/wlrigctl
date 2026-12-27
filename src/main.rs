@@ -47,11 +47,7 @@ async fn main() -> Result<(), std::io::Error> {
         process::exit(1)
     });
 
-    let wavelog_origin = allowed_origin(
-        settings.cat.wavelog_origin.as_deref(),
-        &settings.wavelog.url,
-    )
-    .unwrap_or_else(|err| {
+    let wavelog_origin = allowed_origin(&settings.wavelog.url).unwrap_or_else(|err| {
         eprintln!("Bad Wavelog address in settings: {err}");
         process::exit(1)
     });

@@ -139,8 +139,8 @@ response.
 CORS only controls who may *read* a reply, so on its own it would let any web
 page open in the user's browser tune the rig.  `qsy()` therefore refuses any
 request whose `Origin` header is not Wavelog's.  The expected value comes from
-`url` in `[wavelog]`, or from the optional `wavelog_origin` in `[CAT]` when the
-browser uses a different address.  There is deliberately no way to turn it off.
+`url` in `[wavelog]`, so that must be the address the browser uses to open
+Wavelog.  There is deliberately no separate setting and no way to turn it off.
 It guards against web pages only: a local program can send any header it likes.
 
 Only `GET` tunes the rig.  `OPTIONS` gets the CORS headers and nothing else.

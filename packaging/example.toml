@@ -4,6 +4,9 @@
 # Used to push data from flrig towards wavelog
 [wavelog]
 # Note: URL should end with "/index.php/api/radio".
+# It must start with the address you use to open Wavelog in your browser, or
+# clicking a spot will not tune the rig.  http://localhost and http://127.0.0.1
+# count as different addresses.
 url = "http://localhost/index.php/api/radio"
 qso_url = "http://localhost/api/qso"
 key = "wlxxxxxxxxxxxxx"
@@ -81,12 +84,9 @@ port = 54321
 # Origin check — always on.
 # Only web pages from your Wavelog site may tune the rig.  This stops any other
 # page open in your browser from doing so.  The site is taken from `url` in
-# [wavelog], so most users need not set anything here.
-#
-# Set wavelog_origin only if your browser opens Wavelog at a different address
-# from the one in `url`.  For example, http://localhost and http://127.0.0.1
-# count as different.  If clicking a spot does not tune the rig, look for
-# "Refused a tuning request" in the log, which shows both addresses.
+# [wavelog], so there is nothing to set here.  If clicking a spot does not tune
+# the rig, look for "Refused a tuning request" in the log, which shows both
+# addresses.
 #
 # NOTE: this only defends against browser-based attacks.  A local process with
 # raw network access can forge any HTTP header and bypass this check entirely.
@@ -94,8 +94,6 @@ port = 54321
 # rules can expose loopback-bound ports to host-networked containers; the
 # loopback binding alone does not prevent a host-networked container from
 # reaching this port.
-#
-# wavelog_origin = "https://wavelog.example.org"
 
 # Frequency allowlist — UK deployments only, no config override.
 #

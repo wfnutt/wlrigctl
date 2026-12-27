@@ -121,10 +121,6 @@ pub struct CatSettings {
     /// FT8 dial frequencies in Hz. Overrides the built-in list when present.
     /// Example: ft8_frequencies = [1840000, 3575000, 7074000]
     pub ft8_frequencies: Option<Vec<u64>>,
-    /// Address at which the browser opens Wavelog, if that differs from the
-    /// `url` in `[wavelog]`.  See `allowed_origin`.
-    /// Example: wavelog_origin = "https://wavelog.example.org"
-    pub wavelog_origin: Option<String>,
 }
 
 #[allow(clippy::upper_case_acronyms)]
@@ -244,20 +240,17 @@ fn method_not_allowed() -> HttpResponse {
 // puts in the Origin header: scheme and host, plus the port if it is not the
 // default for that scheme.
 //
-// This is where the browser opens Wavelog.  Normally that is the site in
-// `wavelog_url`; `wavelog_origin` replaces it when the two differ.
-pub fn allowed_origin(wavelog_origin: Option<&str>, wavelog_url: &str) -> Result<String, String> {
-    let (setting, address) = match wavelog_origin {
-        Some(origin) => ("wavelog_origin in [CAT]", origin),
-        None => ("url in [wavelog]", wavelog_url),
-    };
-    let url = Url::parse(address).map_err(|e| format!("{setting}: {address:?}: {e}"))?;
+// `wavelog_url` is `url` in [wavelog], which must therefore be the address the
+// browser uses to open Wavelog.
+pub fn allowed_origin(wavelog_url: &str) -> Result<String, String> {
+    let url =
+        Url::parse(wavelog_url).map_err(|e| format!("url in [wavelog]: {wavelog_url:?}: {e}"))?;
 
     // Only web addresses will do.  The url crate gives most others the origin
     // "null", which browsers also send for some untrusted pages.
     if !matches!(url.scheme(), "http" | "https") {
         return Err(format!(
-            "{setting}: {address:?} must start with http:// or https://"
+            "url in [wavelog]: {wavelog_url:?} must start with http:// or https://"
         ));
     }
     Ok(url.origin().ascii_serialization())
@@ -367,7 +360,7 @@ async fn qsy<B>(
         // and Wavelog itself only reports that tuning failed.
         error!(
             "Refused a tuning request from {:?}: only {wavelog_origin:?} may tune the rig. \
-             If you open Wavelog at a different address, set wavelog_origin in [CAT].",
+             Change url in [wavelog] to the address you use in your browser.",
             req.headers().get("origin")
         );
         return Ok(http_err_str(StatusCode::FORBIDDEN, "Forbidden"));
@@ -1544,7 +1537,7 @@ mod tests {
     //////////////////////////////////////////////////////////////
 
     #[test]
-    fn allowed_origin_defaults_to_site_in_wavelog_url() {
+    fn allowed_origin_is_site_in_wavelog_url() {
         let cases = [
             ("http://localhost/index.php/api/radio", "http://localhost"),
             (
@@ -1564,19 +1557,7 @@ mod tests {
             ("http://user:pw@Titan.Local/api", "http://titan.local"),
         ];
         for (url, expected) in cases {
-            assert_eq!(allowed_origin(None, url).as_deref(), Ok(expected), "{url}");
-        }
-    }
-
-    #[test]
-    fn allowed_origin_setting_overrides_wavelog_url() {
-        let url = "http://localhost/index.php/api/radio";
-        // A trailing slash is an easy mistake, so it must not matter.
-        for setting in ["https://log.example.org", "https://log.example.org/"] {
-            assert_eq!(
-                allowed_origin(Some(setting), url).as_deref(),
-                Ok("https://log.example.org")
-            );
+            assert_eq!(allowed_origin(url).as_deref(), Ok(expected), "{url}");
         }
     }
 
@@ -1592,12 +1573,8 @@ mod tests {
             "file:///index.html",
             "data:text/html,x",
         ] {
-            let err = allowed_origin(None, address).unwrap_err();
+            let err = allowed_origin(address).unwrap_err();
             assert!(err.contains("url in [wavelog]"), "{err}");
-
-            // A bad override must not fall back to the good url.
-            let err = allowed_origin(Some(address), "http://localhost").unwrap_err();
-            assert!(err.contains("wavelog_origin in [CAT]"), "{err}");
         }
     }
 
