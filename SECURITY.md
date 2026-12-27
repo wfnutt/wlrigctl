@@ -2,10 +2,11 @@
 
 ## Supported Versions
 
-v0.4.y branch is currently being supported with security updates.
+The v0.5.y and v0.4.y branches are currently being supported with security updates.
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 0.5.y   | :white_check_mark: |
 | 0.4.y   | :white_check_mark: |
 | < 0.4   | :x:                |
 
